@@ -1,7 +1,10 @@
 use std::{error::Error, fmt};
 
 use maimai_providers::RawJsonError;
-use maimai_providers::{DivingFishScoreError, LxnsScoreError, LxnsScoreErrorCode};
+use maimai_providers::{
+    DivingFishScoreError, DivingFishScoreErrorCode, LxnsScoreError, LxnsScoreErrorCode,
+    ProviderErrorCode,
+};
 
 use crate::{
     oauth::{OAuthServiceError, OAuthServiceErrorCode},
@@ -45,9 +48,23 @@ impl PlayerScoreServiceError {
     }
 
     pub(crate) fn diving_fish(error: DivingFishScoreError) -> Self {
+        let (code, message) = match error.code() {
+            DivingFishScoreErrorCode::Provider(ProviderErrorCode::AuthRequired) => (
+                PlayerScoreServiceErrorCode::AuthRequired,
+                "水鱼成绩需要配置 OAuth 应用且该玩家已完成授权",
+            ),
+            DivingFishScoreErrorCode::Provider(ProviderErrorCode::InvalidConfiguration) => (
+                PlayerScoreServiceErrorCode::Provider,
+                "请检查水鱼 OAuth 配置和已批准的权限",
+            ),
+            _ => (
+                PlayerScoreServiceErrorCode::Provider,
+                "Diving-Fish 成绩请求失败",
+            ),
+        };
         Self {
-            code: PlayerScoreServiceErrorCode::Provider,
-            message: "Diving-Fish 成绩请求失败",
+            code,
+            message,
             status: error.status(),
             body: error.body().map(str::to_owned),
         }

@@ -263,7 +263,7 @@ fn source_label(value: ScoreSource) -> &'static str {
 fn endpoint(source: ScoreSource, mode: RatingMode) -> &'static str {
     match (source, mode) {
         (ScoreSource::DivingFish, RatingMode::Actual) => "/query/player",
-        (ScoreSource::DivingFish, RatingMode::Fit) => "/dev/player/records",
+        (ScoreSource::DivingFish, RatingMode::Fit) => "/player/records",
         (ScoreSource::Lxns, RatingMode::Actual) => "/user/maimai/player/bests",
         (ScoreSource::Lxns, RatingMode::Fit) => "/user/maimai/player/scores",
         (ScoreSource::Local, _) => "local://player/records",
@@ -273,7 +273,7 @@ fn endpoint(source: ScoreSource, mode: RatingMode) -> &'static str {
 
 fn records_endpoint(source: ScoreSource) -> &'static str {
     match source {
-        ScoreSource::DivingFish => "/dev/player/records",
+        ScoreSource::DivingFish => "/player/records",
         ScoreSource::Lxns => "/user/maimai/player/scores",
         ScoreSource::Local => "local://player/records",
         ScoreSource::OfficialCn => "official-cn://records",
@@ -291,7 +291,7 @@ fn song_operation(source: ScoreSource) -> &'static str {
 
 fn song_endpoint(source: ScoreSource) -> &'static str {
     match source {
-        ScoreSource::DivingFish => "/dev/player/records",
+        ScoreSource::DivingFish => "/player/records",
         ScoreSource::Lxns => "/user/maimai/player/bests",
         ScoreSource::Local => "local://player/records",
         ScoreSource::OfficialCn => "official-cn://records",

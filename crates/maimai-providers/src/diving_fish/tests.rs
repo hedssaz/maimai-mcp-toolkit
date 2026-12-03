@@ -182,6 +182,117 @@ fn catalog_has_all_33_legacy_operations() -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+async fn oauth_client(
+    api_base: &str,
+    token: &str,
+) -> Result<(DivingFishClient, oneshot::Receiver<String>), Box<dyn std::error::Error>> {
+    let (base, captured) = mock_server(MockResponse {
+        status: 200,
+        headers: vec![("Content-Type", "application/json")],
+        body: json!({"access_token":token,"expires_in":300,"token_type":"Bearer"}).to_string(),
+    })
+    .await?;
+    let endpoint = reqwest::Url::parse(&base)?.join("/oauth/token")?;
+    let client = DivingFishClient::with_base_urls(api_base, &cover_base(api_base))?.with_oauth(
+        endpoint.as_str(),
+        "test-client".to_owned(),
+        "app-secret-sentinel".into(),
+    )?;
+    Ok((client, captured))
+}
+
+#[tokio::test]
+async fn oauth_cache_reuses_valid_bearer_across_clones_and_separates_games()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::diving_fish_score::mock::keep_alive_server;
+    let (api_base, mut api_requests) = keep_alive_server().await?;
+    let (client, token_exchange) = oauth_client(&api_base, "cached-bearer").await?;
+    let request = || {
+        DivingFishRequest::new(DivingFishOperation::MaimaiDevPlayerRecordsGet)
+            .with_query("qq", "000123")
+    };
+    let twin = client.clone();
+    client.execute(request()).await?;
+    twin.execute(request()).await?;
+    assert!(token_exchange.await?.starts_with("POST /oauth/token "));
+    for _ in 0..2 {
+        let request = api_requests
+            .recv()
+            .await
+            .ok_or("missing authorized request")?;
+        assert!(
+            request
+                .lines()
+                .next()
+                .is_some_and(|line| line.starts_with("GET /api/maimaidxprober/player/records "))
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer cached-bearer")
+        );
+    }
+    // The one-shot token server is gone. A CHUNITHM lookup must not reuse the maimai lease.
+    let failure = client
+        .execute(
+            DivingFishRequest::new(DivingFishOperation::ChunithmDevPlayerRecordsGet)
+                .with_query("qq", "000123"),
+        )
+        .await
+        .err()
+        .ok_or("a token scoped to a different game was reused")?;
+    assert_eq!(failure.code(), ProviderErrorCode::Network);
+    Ok(())
+}
+
+#[tokio::test]
+async fn oauth_consent_failure_stops_before_query_and_redacts_exchange()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (api_base, mut api_requests) = mock_server(MockResponse {
+        status: 200,
+        headers: vec![],
+        body: "{}".to_owned(),
+    })
+    .await?;
+    let (auth_base, exchange) = mock_server(MockResponse {
+        status: 400,
+        headers: vec![],
+        body: r#"{"error":"consent_required","error_description":"app-secret-sentinel"}"#
+            .to_owned(),
+    })
+    .await?;
+    let endpoint = reqwest::Url::parse(&auth_base)?.join("/oauth/token")?;
+    let client = DivingFishClient::with_base_urls(&api_base, &cover_base(&api_base))?.with_oauth(
+        endpoint.as_str(),
+        "test-client".to_owned(),
+        "app-secret-sentinel".into(),
+    )?;
+    let request = DivingFishRequest::new(DivingFishOperation::ChunithmDevPlayerRecordsGet)
+        .with_query("username", "ExactOriginal");
+    let failure = client
+        .execute(request)
+        .await
+        .err()
+        .ok_or("expected consent error")?;
+    assert_eq!(failure.code(), ProviderErrorCode::AuthRequired);
+    assert!(failure.to_string().contains("consent_required"));
+    assert!(!format!("{failure:?}").contains("app-secret-sentinel"));
+    assert!(failure.body().is_none());
+    let request = exchange.await?;
+    let (_, form) = request.split_once("\r\n\r\n").ok_or("missing form")?;
+    let fields = url::form_urlencoded::parse(form.as_bytes()).collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        fields.get("scope").map(|value| value.as_ref()),
+        Some("chunithm.records.read")
+    );
+    assert_eq!(
+        fields.get("subject").map(|value| value.as_ref()),
+        Some("ref:8e29b5918a23ccbfe63fac2fd082783b6dad38f5d1ee58bc4b2c1dddadd8851c")
+    );
+    assert!(api_requests.try_recv().is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn sends_auth_etag_query_and_json_without_debug_secret_leaks()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -192,11 +303,10 @@ async fn sends_auth_etag_query_and_json_without_debug_secret_leaks()
         body: r#"{"records":[]}"#.to_owned(),
     })
     .await?;
-    let client = DivingFishClient::with_base_urls(&api_base, &cover_base(&api_base))?;
+    let (client, exchange) = oauth_client(&api_base, "oauth-bearer-sentinel").await?;
     let credentials = DivingFishCredentials::new().with_developer_token(developer_token);
     let extra_headers = BTreeMap::from([("x-trace-id".to_owned(), "trace-1".to_owned())]);
     let request = DivingFishRequest::new(DivingFishOperation::MaimaiDevPlayerRecordPost)
-        .with_query("qq", "123456")
         .with_query(
             "music_id",
             QueryValue::Multiple(vec!["1".to_owned(), "2".to_owned()]),
@@ -213,11 +323,23 @@ async fn sends_auth_etag_query_and_json_without_debug_secret_leaks()
     let response = client.execute(request).await?;
     let request_text = captured.await?;
     let lowered = request_text.to_ascii_lowercase();
-    assert!(lowered.starts_with("post /api/maimaidxprober/dev/player/record?"));
-    assert!(lowered.contains("qq=123456"));
+    assert!(lowered.starts_with("post /api/maimaidxprober/player/record?"));
+    assert!(!lowered.contains("qq="));
     assert!(lowered.contains("music_id=1"));
     assert!(lowered.contains("music_id=2"));
-    assert!(lowered.contains("developer-token: developer-secret-sentinel"));
+    assert!(!lowered.contains("developer-token:"));
+    assert!(lowered.contains("authorization: bearer oauth-bearer-sentinel"));
+    let exchange = exchange.await?;
+    let (_, form) = exchange.split_once("\r\n\r\n").ok_or("missing form")?;
+    let fields = url::form_urlencoded::parse(form.as_bytes()).collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        fields.get("subject").map(|v| v.as_ref()),
+        Some("ref:3621f9e7974f3fb86afc6a17342b20ff2272730cf41e5ad7177d0806d0e070c9")
+    );
+    assert_eq!(
+        fields.get("scope").map(|v| v.as_ref()),
+        Some("prober.records.read")
+    );
     assert!(lowered.contains("if-none-match: \"etag-1\""));
     assert!(lowered.contains("x-trace-id: trace-1"));
     let request_body = request_text
@@ -225,7 +347,7 @@ async fn sends_auth_etag_query_and_json_without_debug_secret_leaks()
         .map_or("", |parts| parts.1);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(request_body)?,
-        json!({"qq": "123456", "music_id": [1, 2]})
+        json!({"music_id": [1, 2]})
     );
     assert_eq!(response.status(), 200);
     assert!(!format!("{response:?}").contains(developer_token));
@@ -337,9 +459,9 @@ async fn http_errors_preserve_status_and_sanitize_body() -> Result<(), Box<dyn s
         body: format!(r#"{{"message":"rejected {token}","access_token":"server-secret"}}"#),
     })
     .await?;
-    let client = DivingFishClient::with_base_urls(&api_base, &cover_base(&api_base))?;
+    let (client, _exchange) = oauth_client(&api_base, token).await?;
     let request = DivingFishRequest::new(DivingFishOperation::MaimaiDevPlayerRecordsGet)
-        .with_credentials(DivingFishCredentials::new().with_developer_token(token));
+        .with_query("qq", "10001");
     let error = client
         .execute(request)
         .await

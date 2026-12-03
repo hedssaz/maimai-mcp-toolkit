@@ -233,10 +233,7 @@ pub fn diving_fish_id(hit: &SearchHit<'_>) -> Result<u32, ScoreQueryToolError> {
     }
 }
 
-pub fn generic_request(
-    args: DivingFishApiArgs,
-    bound_developer_token: Option<SecretString>,
-) -> Result<DivingFishRequest, ScoreQueryToolError> {
+pub fn generic_request(args: DivingFishApiArgs) -> Result<DivingFishRequest, ScoreQueryToolError> {
     let operation = DivingFishOperation::from_str(args.operation.as_deref().unwrap_or_default())
         .map_err(|_| ScoreQueryToolError::invalid("operation 不受支持。"))?;
     let body = args.body;
@@ -273,9 +270,7 @@ pub fn generic_request(
                 .map_err(|_| ScoreQueryToolError::invalid("confirm operation 不受支持。"))?,
         );
     }
-    let developer = optional_text(args.developer_token, "developerToken")?
-        .map(SecretString::from)
-        .or(bound_developer_token);
+    let developer = optional_text(args.developer_token, "developerToken")?.map(SecretString::from);
     let mut credentials = DivingFishCredentials::new();
     if let Some(value) = developer {
         credentials = credentials.with_developer_token(value);

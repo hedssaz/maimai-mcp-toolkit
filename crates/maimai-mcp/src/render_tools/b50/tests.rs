@@ -255,9 +255,21 @@ async fn fixture(base: Url) -> TestResult<Fixture> {
         )
         .await?;
     let catalog = Arc::new(CatalogStore::load(CatalogFiles::from_data_dir(temp.path())).await?);
+    let (df_auth, _) = mock_http(vec![MockResponse {
+        status: 200,
+        delay: Duration::ZERO,
+        body: r#"{"access_token":"oauth-test-token","expires_in":300,"token_type":"Bearer"}"#
+            .to_owned(),
+    }])
+    .await?;
     let diving_fish = DivingFishClient::with_base_urls(
         base.join("api/")?.as_str(),
         base.join("covers/")?.as_str(),
+    )?
+    .with_oauth(
+        df_auth.join("oauth/token")?.as_str(),
+        "fixture-client".to_owned(),
+        "fixture-secret".into(),
     )?;
     let oauth = OAuthService::new(
         store.clone(),

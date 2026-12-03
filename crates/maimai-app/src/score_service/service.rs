@@ -103,9 +103,7 @@ impl PlayerScoreService {
                 (normalized, raw)
             }
             (ScoreSource::DivingFish, B50Mode::Computed(mode)) => {
-                let credentials = self
-                    .resolve_df_credentials(query.diving_fish_credentials)
-                    .await?;
+                let credentials = query.diving_fish_credentials.unwrap_or_default();
                 let (records, raw) = self
                     .df_records(&query.lookup, credentials, include_raw)
                     .await?;
@@ -180,9 +178,7 @@ impl PlayerScoreService {
         let snapshot = self.catalog.snapshot();
         let (result, raw) = match selection.source {
             ScoreSource::DivingFish => {
-                let credentials = self
-                    .resolve_df_credentials(query.diving_fish_credentials)
-                    .await?;
+                let credentials = query.diving_fish_credentials.unwrap_or_default();
                 let (records, raw) = self
                     .df_records(&query.lookup, credentials, include_raw)
                     .await?;
@@ -228,9 +224,7 @@ impl PlayerScoreService {
         let snapshot = self.catalog.snapshot();
         let (scores, raw) = match selection.source {
             ScoreSource::DivingFish => {
-                let credentials = self
-                    .resolve_df_credentials(query.diving_fish_credentials)
-                    .await?;
+                let credentials = query.diving_fish_credentials.unwrap_or_default();
                 let (records, raw) = self
                     .df_records(&query.lookup, credentials, include_raw)
                     .await?;

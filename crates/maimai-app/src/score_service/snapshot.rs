@@ -4,31 +4,9 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::scores::{Lookup, PlayerScores};
 
-use super::PlayerScoreServiceErrorCode;
 use super::{PlayerScoreService, PlayerScoreServiceError};
-use maimai_providers::DivingFishCredentials;
 
 impl PlayerScoreService {
-    pub(super) async fn resolve_df_credentials(
-        &self,
-        explicit: Option<DivingFishCredentials>,
-    ) -> Result<DivingFishCredentials, PlayerScoreServiceError> {
-        if let Some(credentials) = explicit {
-            return Ok(credentials);
-        }
-        self.store
-            .diving_fish_developer_token()
-            .await
-            .map_err(|_| PlayerScoreServiceError::storage())?
-            .map(|token| DivingFishCredentials::new().with_developer_token(token.token().clone()))
-            .ok_or_else(|| {
-                PlayerScoreServiceError::new(
-                    PlayerScoreServiceErrorCode::AuthRequired,
-                    "Diving-Fish 完整成绩需要 Developer-Token",
-                )
-            })
-    }
-
     pub(super) async fn persist_full_scores(
         &self,
         scores: &PlayerScores,

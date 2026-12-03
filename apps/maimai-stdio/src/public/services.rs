@@ -89,7 +89,8 @@ impl SharedServices {
             http,
             &config.diving_fish_api_base_url,
             &config.diving_fish_cover_base_url,
-        )?;
+        )?
+        .with_oauth_from_environment()?;
         let score_client = DivingFishScoreClient::new(diving_fish.clone());
         let napcat = NapCatClient::new(config.napcat.clone())?;
         let catalog_source = Arc::new(CatalogSourceClient::new(CatalogSourceConfig::default())?);

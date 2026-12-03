@@ -8,7 +8,6 @@ use super::super::{
     ProviderErrorCode, credentials::secret_is_present, redaction::is_sensitive_name,
 };
 
-static DEVELOPER_TOKEN: HeaderName = HeaderName::from_static("developer-token");
 static IMPORT_TOKEN: HeaderName = HeaderName::from_static("import-token");
 const MIN_TIMEOUT: Duration = Duration::from_millis(100);
 const MAX_TIMEOUT: Duration = Duration::from_secs(300);
@@ -71,9 +70,6 @@ pub(super) fn apply_headers(
     headers: &mut HeaderMap,
     credentials: &DivingFishCredentials,
 ) -> Result<(), ProviderError> {
-    if let Some(token) = credentials.developer_token.as_ref() {
-        headers.insert(DEVELOPER_TOKEN.clone(), secret_header_value(token)?);
-    }
     if let Some(token) = credentials.import_token.as_ref() {
         headers.insert(IMPORT_TOKEN.clone(), secret_header_value(token)?);
     }
@@ -109,7 +105,7 @@ fn validate_auth(
             secret_is_present(credentials.jwt_token.as_ref())
                 || secret_is_present(credentials.import_token.as_ref())
         }
-        AuthRequirement::DeveloperToken => secret_is_present(credentials.developer_token.as_ref()),
+        AuthRequirement::OAuth => true, // Client validates and exchanges its OAuth configuration.
     };
     valid.then_some(()).ok_or_else(auth_required)
 }

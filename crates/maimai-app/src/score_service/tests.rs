@@ -119,7 +119,8 @@ async fn diving_fish_provider_b50_populates_shared_cache_and_other_sources_do_no
     ])
     .await?;
     let (oauth_url, _) = mock_server(Vec::new()).await?;
-    let service = service(&fixture, &df_url, &oauth_url, &oauth_url)?;
+    let (df_auth, _) = df_oauth_endpoint("oauth-test-token").await?;
+    let service = service_with_df_auth(&fixture, &df_url, &oauth_url, &oauth_url, Some(&df_auth))?;
     let fetched_at = OffsetDateTime::UNIX_EPOCH + time::Duration::days(10);
     let mut query = ScoreQuery::new(qq_lookup()?, fetched_at.unix_timestamp());
     query.source = Some(ScoreSource::DivingFish);
@@ -259,6 +260,8 @@ async fn provider_failure_preserves_existing_local_records_and_redacts_error() -
         .err()
         .ok_or_else(|| io::Error::other("expected auth error"))?;
     assert_eq!(auth_error.code(), PlayerScoreServiceErrorCode::AuthRequired);
+    let (df_auth, _) = df_oauth_endpoint(token).await?;
+    let service = service_with_df_auth(&fixture, &df_url, &oauth_url, &oauth_url, Some(&df_auth))?;
     let mut query = ScoreQuery::new(qq_lookup()?, 100);
     query.source = Some(ScoreSource::DivingFish);
     query.diving_fish_credentials =
@@ -314,7 +317,8 @@ async fn successful_full_provider_snapshot_atomically_replaces_cache_and_returns
     }])
     .await?;
     let (oauth_url, _) = mock_server(Vec::new()).await?;
-    let service = service(&fixture, &df_url, &oauth_url, &oauth_url)?;
+    let (df_auth, _) = df_oauth_endpoint("oauth-test-token").await?;
+    let service = service_with_df_auth(&fixture, &df_url, &oauth_url, &oauth_url, Some(&df_auth))?;
     let mut query = ScoreQuery::new(qq_lookup()?, 100);
     query.source = Some(ScoreSource::DivingFish);
     let (result, raw, _) = service
@@ -552,12 +556,29 @@ fn service(
     lxns_url: &Url,
     oauth_url: &Url,
 ) -> Result<PlayerScoreService, Box<dyn Error + Send + Sync>> {
+    service_with_df_auth(fixture, df_url, lxns_url, oauth_url, None)
+}
+
+fn service_with_df_auth(
+    fixture: &Fixture,
+    df_url: &Url,
+    lxns_url: &Url,
+    oauth_url: &Url,
+    df_auth: Option<&Url>,
+) -> Result<PlayerScoreService, Box<dyn Error + Send + Sync>> {
     let df_api = df_url.join("api/")?;
     let df_covers = df_url.join("covers/")?;
-    let diving_fish = DivingFishScoreClient::new(DivingFishClient::with_base_urls(
-        df_api.as_str(),
-        df_covers.as_str(),
-    )?);
+    let client = DivingFishClient::with_base_urls(df_api.as_str(), df_covers.as_str())?;
+    let client = if let Some(url) = df_auth {
+        client.with_oauth(
+            url.join("oauth/token")?.as_str(),
+            "test-client".to_owned(),
+            "test-secret".into(),
+        )?
+    } else {
+        client
+    };
+    let diving_fish = DivingFishScoreClient::new(client);
     let oauth_config = OAuthConfig::new(
         "client-id",
         None,
@@ -760,6 +781,16 @@ fn df_id(value: u32) -> SourceSongId {
 struct MockResponse {
     status: u16,
     body: String,
+}
+
+async fn df_oauth_endpoint(
+    token: &str,
+) -> Result<(Url, mpsc::Receiver<String>), Box<dyn Error + Send + Sync>> {
+    mock_server(vec![MockResponse {
+        status: 200,
+        body: json!({"access_token":token,"expires_in":300,"token_type":"Bearer"}).to_string(),
+    }])
+    .await
 }
 
 async fn mock_server(

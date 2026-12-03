@@ -28,7 +28,8 @@ use tokio::{
 async fn main_and_public_render_full_diving_fish_snapshot_with_real_title_and_utage()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     let temp = TempDir::new()?;
-    let api_base = response_server(2).await?;
+    let api_base = response_server(2, false).await?;
+    let oauth_base = response_server(1, true).await?;
     let catalog = Arc::new(
         CatalogStore::load(CatalogFiles::from_data_dir(workspace_root().join("data"))).await?,
     );
@@ -42,10 +43,14 @@ async fn main_and_public_render_full_diving_fish_snapshot_with_real_title_and_ut
     let scores = Arc::new(PlayerScoreService::diving_fish_only(
         store.clone(),
         Arc::clone(&catalog),
-        DivingFishScoreClient::new(DivingFishClient::with_base_urls(
-            &api_base,
-            &api_base.replace("/api/", "/covers/"),
-        )?),
+        DivingFishScoreClient::new(
+            DivingFishClient::with_base_urls(&api_base, &api_base.replace("/api/", "/covers/"))?
+                .with_oauth(
+                    &oauth_base.replace("/api/", "/oauth/token"),
+                    "fixture-client".to_owned(),
+                    "fixture-secret".into(),
+                )?,
+        ),
     ));
     let service = Arc::new(ScoreListService::new(
         catalog,
@@ -195,10 +200,17 @@ async fn duplex_call(
     Ok(response)
 }
 
-async fn response_server(count: usize) -> Result<String, Box<dyn Error + Send + Sync>> {
+async fn response_server(
+    count: usize,
+    token_exchange: bool,
+) -> Result<String, Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
-    let body = full_records_fixture()?.to_string();
+    let body = if token_exchange {
+        r#"{"access_token":"oauth-test-token","expires_in":300,"token_type":"Bearer"}"#.to_owned()
+    } else {
+        full_records_fixture()?.to_string()
+    };
     tokio::spawn(async move {
         for _ in 0..count {
             let Ok((mut stream, _)) = listener.accept().await else {

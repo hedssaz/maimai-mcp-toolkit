@@ -7,7 +7,6 @@ use std::{future::Future, sync::Arc, time::Duration};
 use maimai_app::{
     identity::IdentityDirectory,
     score_service::PlayerScoreService,
-    score_settings::ScoreSettingsService,
     scores::{SelectionReason, SourceSelection},
 };
 use maimai_catalog::CatalogStore;
@@ -38,7 +37,6 @@ impl ScoreDeployment {
 pub struct ScoreQueryHandler {
     service: Arc<PlayerScoreService>,
     identities: IdentityDirectory,
-    settings: ScoreSettingsService,
     catalog: Arc<CatalogStore>,
     diving_fish: DivingFishClient,
     deployment: ScoreDeployment,
@@ -48,7 +46,6 @@ impl ScoreQueryHandler {
     pub fn new(
         service: Arc<PlayerScoreService>,
         identities: IdentityDirectory,
-        settings: ScoreSettingsService,
         catalog: Arc<CatalogStore>,
         diving_fish: DivingFishClient,
         deployment: ScoreDeployment,
@@ -56,7 +53,6 @@ impl ScoreQueryHandler {
         Self {
             service,
             identities,
-            settings,
             catalog,
             diving_fish,
             deployment,

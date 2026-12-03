@@ -3,7 +3,7 @@ use maimai_app::{
     score_service::{PlayerScoreServiceError, PlayerScoreServiceErrorCode},
     score_settings::ScoreSettingsError,
 };
-use maimai_providers::ProviderError;
+use maimai_providers::{ProviderError, ProviderErrorCode};
 use serde_json::json;
 
 use crate::{DispatchError, ToolFailure};
@@ -31,9 +31,15 @@ impl ScoreQueryToolError {
     }
 
     pub fn provider(error: ProviderError) -> Self {
+        let (code, message) = match error.code() {
+            ProviderErrorCode::AuthRequired => ("AUTH_REQUIRED", error.to_string()),
+            ProviderErrorCode::InvalidRequest => ("INVALID_INPUT", error.to_string()),
+            ProviderErrorCode::InvalidConfiguration => ("PROVIDER_ERROR", error.to_string()),
+            _ => ("PROVIDER_ERROR", "Diving-Fish API 请求失败。".to_owned()),
+        };
         Self {
-            code: "PROVIDER_ERROR",
-            message: "Diving-Fish API 请求失败。".to_owned(),
+            code,
+            message,
             status: error.status(),
             body: error.body().map(str::to_owned),
         }

@@ -28,7 +28,6 @@ pub fn dispatcher(services: &PublicServices) -> ScoresDispatcher {
         ScoreQueryHandler::new(
             services.scores.clone(),
             services.identity.directory().clone(),
-            services.score_settings.clone(),
             services.catalog.clone(),
             services.diving_fish.clone(),
             ScoreDeployment::Public,

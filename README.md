@@ -53,6 +53,21 @@ export MAIMAIDX_RENDER_OUTPUT_DIR=/srv/maimai/images
 
 兼容变量 `B50_IMAGE_YUZU_STATIC_DIR`、`B50_IMAGE_STATIC_DIR`、`B50_IMAGE_COVER_CACHE_DIR` 和 `B50_IMAGE_OUTPUT_DIR` 仍可使用。
 
+
+### 水鱼 OAuth 成绩查询
+
+水鱼的旧完整成绩、单曲成绩及牌子接口将在北京时间 2027-01-01 00:00 停用。
+这几类查询现在要求运行 `maimai-public` 的环境提供 `DIVING_FISH_CLIENT_ID` 和
+`DIVING_FISH_CLIENT_SECRET`。在水鱼开发者控制台配置并授权 `prober.records.read`；
+如需通过通用工具查 CHUNITHM 完整成绩，另需 `chunithm.records.read`。凭据只放在
+运行环境或私有配置中，不要写入项目或传给 MCP 工具。公开 B50 和曲库查询不需要这些凭据。
+
+工具名称及输入 schema 保持不变，但旧 `developerToken` 参数和本地绑定只保留兼容，
+不再授权迁移后的查询。通用 API 仍接收原 `qq` 或 `username` 来选择授权对象；
+它们用于按水鱼要求生成 `ref:`，不会传给成绩端点。现有授权映射要求与历史调用
+使用的标识完全一致；未匹配时需在水鱼完成该应用的授权或绑定。本项目不会代替玩家授权。
+[官方迁移指南](https://maimai.diving-fish.com/manual/docs/developer/oauth-migration/)
+
 ## MCP 配置
 
 ```json

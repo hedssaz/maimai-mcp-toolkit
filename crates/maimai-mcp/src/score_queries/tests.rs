@@ -4,7 +4,6 @@ use maimai_app::{
     identity::IdentityDirectory,
     oauth::OAuthService,
     score_service::PlayerScoreService,
-    score_settings::{AllowedScoreSources, ScoreSettingsService},
     scores::{
         B50Chart, B50Result, Lookup, PlayerScoreProfile, RatingMode, SelectionReason,
         SourceSelection, compute_fit_index,
@@ -180,7 +179,7 @@ fn secret_inputs_never_enter_conversion_errors() -> TestResult {
         "operation":"unknown","developerToken":secret,
         "importToken":"import-secret-sentinel","jwtToken":"jwt-secret-sentinel"
     }))?;
-    let error = convert::generic_request(args, None)
+    let error = convert::generic_request(args)
         .err()
         .ok_or("expected invalid operation")?;
     let rendered = error.structured().to_string();
@@ -471,14 +470,6 @@ async fn handler_at(
     let handler = ScoreQueryHandler::new(
         service,
         IdentityDirectory::new(store.clone()),
-        ScoreSettingsService::new(
-            store.clone(),
-            if deployment == ScoreDeployment::Public {
-                AllowedScoreSources::public()
-            } else {
-                AllowedScoreSources::main()
-            },
-        ),
         catalog,
         df,
         deployment,

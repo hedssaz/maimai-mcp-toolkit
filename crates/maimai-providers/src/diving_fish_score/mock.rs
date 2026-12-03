@@ -41,7 +41,7 @@ pub(super) fn cover_base(api_base: &str) -> String {
     api_base.replace("/api/", "/covers/")
 }
 
-pub(super) async fn keep_alive_server() -> Result<(String, mpsc::Receiver<String>), io::Error> {
+pub(crate) async fn keep_alive_server() -> Result<(String, mpsc::Receiver<String>), io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let (sender, receiver) = mpsc::channel(2);

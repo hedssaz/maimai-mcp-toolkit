@@ -52,7 +52,12 @@ async fn one_full_df_request_partitions_ids_and_overrides_local_preference() -> 
         .to_string(),
     )
     .await?;
-    let service = score_by_song_service(&fixture, &api)?;
+    let (oauth, _) = mock_server(
+        200,
+        r#"{"access_token":"oauth-test-token","expires_in":300,"token_type":"Bearer"}"#.to_owned(),
+    )
+    .await?;
+    let service = score_by_song_service(&fixture, &api, &oauth)?;
     let result = service
         .query(ScoreBySongRequest {
             player: PlayerLookupRequest::Qq(QqId::new("10001")?),
@@ -73,11 +78,11 @@ async fn one_full_df_request_partitions_ids_and_overrides_local_preference() -> 
     assert_eq!(result.scores[0].records.len(), 1);
     assert_eq!(result.scores[1].records.len(), 1);
     let request = requests.recv().await.ok_or("request missing")?;
-    assert!(request.starts_with("GET /api/maimaidxprober/dev/player/records?qq=10001"));
+    assert!(request.starts_with("GET /api/maimaidxprober/player/records HTTP/1.1"));
     assert!(
         request
             .to_ascii_lowercase()
-            .contains("developer-token: developer-secret")
+            .contains("authorization: bearer oauth-test-token")
     );
     assert!(requests.try_recv().is_err());
     let stored = fixture
@@ -114,6 +119,7 @@ async fn fixture() -> Result<Fixture, Box<dyn Error + Send + Sync>> {
 fn score_by_song_service(
     fixture: &Fixture,
     api: &Url,
+    oauth: &Url,
 ) -> Result<ScoreBySongService, Box<dyn Error + Send + Sync>> {
     let identities = IdentityDirectory::new(fixture.store.clone());
     let oauth_config = OAuthConfig::new(
@@ -129,10 +135,13 @@ fn score_by_song_service(
     let scores = Arc::new(PlayerScoreService::with_lxns(
         fixture.store.clone(),
         Arc::clone(&fixture.catalog),
-        DivingFishScoreClient::new(DivingFishClient::with_base_urls(
-            api_base.as_str(),
-            cover_base.as_str(),
-        )?),
+        DivingFishScoreClient::new(
+            DivingFishClient::with_base_urls(api_base.as_str(), cover_base.as_str())?.with_oauth(
+                oauth.join("oauth/token")?.as_str(),
+                "test-client".to_owned(),
+                "test-secret".into(),
+            )?,
+        ),
         OAuthService::new(fixture.store.clone(), LxnsOAuthClient::new(oauth_config)?),
         LxnsScoreEndpoint::new(
             Url::parse("http://127.0.0.1:9/api/v0/")?,

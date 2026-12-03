@@ -40,7 +40,7 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 async fn duplex_success_matches_golden_and_uses_one_full_records_request() -> TestResult {
     let fixture = fixture().await?;
     let (api, mut requests) = mock_server(200, records_body(), Duration::ZERO).await?;
-    let dispatcher = dispatcher(&fixture, &api)?;
+    let dispatcher = dispatcher(&fixture, &api, &oauth_endpoint().await?)?;
     let response = call(
         dispatcher,
         json!({
@@ -64,7 +64,7 @@ async fn duplex_success_matches_golden_and_uses_one_full_records_request() -> Te
         Some(include_str!("golden/success.txt").trim_end())
     );
     let request = requests.recv().await.ok_or("provider request missing")?;
-    assert!(request.starts_with("GET /api/maimaidxprober/dev/player/records?qq=10001"));
+    assert!(request.starts_with("GET /api/maimaidxprober/player/records HTTP/1.1"));
     assert!(requests.try_recv().is_err());
     Ok(())
 }
@@ -74,7 +74,7 @@ async fn timeout_and_provider_error_are_tool_failures_without_secret_leak() -> T
     let slow = fixture().await?;
     let (api, _) = mock_server(200, records_body(), Duration::from_millis(1_200)).await?;
     let timed_out = call(
-        dispatcher(&slow, &api)?,
+        dispatcher(&slow, &api, &oauth_endpoint().await?)?,
         json!({
             "qq":"10001","songQuery":"六兆年","timeoutMs":1000
         }),
@@ -95,7 +95,7 @@ async fn timeout_and_provider_error_are_tool_failures_without_secret_leak() -> T
     )
     .await?;
     let response = call(
-        dispatcher(&failed, &api)?,
+        dispatcher(&failed, &api, &oauth_endpoint().await?)?,
         json!({
             "qq":"10001","songQuery":"六兆年"
         }),
@@ -205,9 +205,20 @@ async fn fixture() -> Result<Fixture, Box<dyn Error + Send + Sync>> {
     })
 }
 
+async fn oauth_endpoint() -> Result<Url, Box<dyn Error + Send + Sync>> {
+    let (url, _) = mock_server(
+        200,
+        r#"{"access_token":"oauth-test-token","expires_in":300,"token_type":"Bearer"}"#.to_owned(),
+        Duration::ZERO,
+    )
+    .await?;
+    Ok(url)
+}
+
 fn dispatcher(
     fixture: &Fixture,
     api: &Url,
+    oauth: &Url,
 ) -> Result<ScoreBySongDispatcher, Box<dyn Error + Send + Sync>> {
     let identities = IdentityDirectory::new(fixture.store.clone());
     let oauth_config = OAuthConfig::new(
@@ -223,10 +234,13 @@ fn dispatcher(
     let scores = Arc::new(PlayerScoreService::with_lxns(
         fixture.store.clone(),
         Arc::clone(&fixture.catalog),
-        DivingFishScoreClient::new(DivingFishClient::with_base_urls(
-            api_base.as_str(),
-            cover_base.as_str(),
-        )?),
+        DivingFishScoreClient::new(
+            DivingFishClient::with_base_urls(api_base.as_str(), cover_base.as_str())?.with_oauth(
+                oauth.join("oauth/token")?.as_str(),
+                "test-client".to_owned(),
+                "test-secret".into(),
+            )?,
+        ),
         OAuthService::new(fixture.store.clone(), LxnsOAuthClient::new(oauth_config)?),
         LxnsScoreEndpoint::new(
             Url::parse("http://127.0.0.1:9/api/v0/")?,

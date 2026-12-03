@@ -38,12 +38,7 @@ impl ScoreQueryHandler {
     ) -> Result<ToolOutput, DispatchError> {
         let include_headers = args.include_headers;
         let timeout = convert::timeout(args.timeout_ms)?;
-        let bound = self
-            .settings
-            .developer_token()
-            .await?
-            .map(|token| token.token().clone());
-        let request = convert::generic_request(args, bound)?;
+        let request = convert::generic_request(args)?;
         let response = within(timeout, async {
             self.diving_fish
                 .execute(request)
@@ -71,7 +66,7 @@ fn parse_auth(value: &str) -> Result<AuthRequirement, ScoreQueryToolError> {
         "login_credentials" => Ok(AuthRequirement::LoginCredentials),
         "login" => Ok(AuthRequirement::Login),
         "login_or_import_token" => Ok(AuthRequirement::LoginOrImportToken),
-        "developer_token" => Ok(AuthRequirement::DeveloperToken),
+        "developer_token" | "oauth" => Ok(AuthRequirement::OAuth),
         _ => Err(ScoreQueryToolError::invalid("auth 格式不正确。")),
     }
 }
@@ -161,13 +156,13 @@ const fn auth(value: AuthRequirement) -> &'static str {
         AuthRequirement::LoginCredentials => "login_credentials",
         AuthRequirement::Login => "login",
         AuthRequirement::LoginOrImportToken => "login_or_import_token",
-        AuthRequirement::DeveloperToken => "developer_token",
+        AuthRequirement::OAuth => "oauth",
     }
 }
 
 fn key_required(value: AuthRequirement) -> Value {
     match value {
-        AuthRequirement::DeveloperToken => Value::from("Developer-Token"),
+        AuthRequirement::OAuth => Value::from("Diving-Fish OAuth"),
         AuthRequirement::LoginOrImportToken => Value::from("Import-Token 或登录 jwt_token"),
         _ => Value::Bool(false),
     }
@@ -221,16 +216,16 @@ fn description(operation: DivingFishOperation) -> &'static str {
         DivingFishOperation::MaimaiPlayerRecordsGet => "获取当前用户 maimai 完整成绩。",
         DivingFishOperation::MaimaiPlayerTestDataGet => "获取 maimai 完整成绩测试数据。",
         DivingFishOperation::MaimaiDevPlayerRecordsGet => {
-            "通过 Developer-Token 获取指定用户 maimai 完整成绩。"
+            "通过水鱼 OAuth 获取已授权用户 maimai 完整成绩。"
         }
         DivingFishOperation::MaimaiDevPlayerRecordPost => {
-            "通过 Developer-Token 获取指定用户指定歌曲的 maimai 单曲成绩。"
+            "通过水鱼 OAuth 获取已授权用户指定歌曲的 maimai 单曲成绩。"
         }
         DivingFishOperation::MaimaiQueryPlayerPost => {
             "无需验证查询用户 maimai 简略成绩。B50 需要 body 带 b50。"
         }
         DivingFishOperation::MaimaiQueryPlatePost => {
-            "按版本获取用户 maimai 成绩，取决于用户隐私设置。"
+            "通过水鱼 OAuth 按版本获取已授权用户 maimai 成绩。"
         }
         DivingFishOperation::MaimaiCoverUrl => "按歌曲 ID 生成封面 URL。",
         DivingFishOperation::MaimaiRatingRankingGet => "获取公开用户 username-rating 数据。",
@@ -248,7 +243,7 @@ fn description(operation: DivingFishOperation) -> &'static str {
         DivingFishOperation::ChunithmPlayerRecordsGet => "获取当前用户 CHUNITHM 完整成绩。",
         DivingFishOperation::ChunithmPlayerTestDataGet => "获取 CHUNITHM 测试成绩数据。",
         DivingFishOperation::ChunithmDevPlayerRecordsGet => {
-            "通过 Developer-Token 获取指定用户 CHUNITHM 完整成绩。"
+            "通过水鱼 OAuth 获取已授权用户 CHUNITHM 完整成绩。"
         }
         DivingFishOperation::ChunithmUpdateRecordsHtmlPost => "通过 HTML 源码导入 CHUNITHM 成绩。",
         DivingFishOperation::ChunithmDeleteRecordsDelete => "删除当前用户全部 CHUNITHM 成绩。",

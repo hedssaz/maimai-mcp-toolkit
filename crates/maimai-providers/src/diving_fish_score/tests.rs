@@ -17,6 +17,24 @@ fn client(api_base: &str) -> Result<DivingFishScoreClient, crate::ProviderError>
     ))
 }
 
+async fn authorized_client(api_base: &str) -> Result<DivingFishScoreClient, Box<dyn Error>> {
+    let (base, _exchange) = server(MockResponse {
+        status: 200,
+        body:
+            r#"{"access_token":"developer-secret-sentinel","expires_in":300,"token_type":"Bearer"}"#
+                .to_owned(),
+    })
+    .await?;
+    let endpoint = reqwest::Url::parse(&base)?.join("/oauth/token")?;
+    Ok(DivingFishScoreClient::new(
+        DivingFishClient::with_base_urls(api_base, &cover_base(api_base))?.with_oauth(
+            endpoint.as_str(),
+            "app-id".to_owned(),
+            "app-secret".into(),
+        )?,
+    ))
+}
+
 fn qq(value: &str) -> Result<PlayerSelector, maimai_core::ValidationError> {
     Ok(PlayerSelector::Qq(QqId::new(value)?))
 }
@@ -154,15 +172,18 @@ async fn query_plate_accepts_verlist_and_typed_utage() -> Result<(), Box<dyn Err
     .await?;
     let versions = PlateVersions::new(["FESTiVAL PLUS".to_owned()])?;
     let selector = PlayerSelector::Username(PlayerUsername::new("tester")?);
-    let result = client(&api_base)?.query_plate(selector, &versions).await?;
+    let result = authorized_client(&api_base)
+        .await?
+        .query_plate(selector, &versions)
+        .await?;
     let request = captured.await?;
     assert_eq!(
         request.lines().next(),
-        Some("POST /api/maimaidxprober/query/plate HTTP/1.1")
+        Some("POST /api/maimaidxprober/player/plate HTTP/1.1")
     );
     assert_eq!(
         request_json(&request)?,
-        json!({"username": "tester", "version": ["FESTiVAL PLUS"]})
+        json!({"version": ["FESTiVAL PLUS"]})
     );
     assert_eq!(
         result.records[0].generation,
@@ -198,13 +219,15 @@ async fn developer_records_reuse_auth_client_and_normalize_snake_case() -> Resul
     })
     .await?;
     let credentials = DivingFishCredentials::new().with_developer_token(SecretString::from(token));
-    let result = client(&api_base)?
+    let result = authorized_client(&api_base)
+        .await?
         .query_developer_records(qq("10001")?, credentials)
         .await?;
     let request = captured.await?;
     let lowered = request.to_ascii_lowercase();
-    assert!(lowered.starts_with("get /api/maimaidxprober/dev/player/records?qq=10001"));
-    assert!(lowered.contains("developer-token: developer-token-sentinel"));
+    assert!(lowered.starts_with("get /api/maimaidxprober/player/records http/1.1"));
+    assert!(lowered.contains("authorization: bearer developer-secret-sentinel"));
+    assert!(!lowered.contains("developer-token:"));
     assert_eq!(result.records.len(), 1);
     assert_eq!(result.records[0].version.as_deref(), Some("maimai PLUS"));
     assert!(!format!("{:?}", client(&api_base)?).contains(token));
@@ -250,7 +273,8 @@ async fn developer_records_preserve_real_title_and_explicit_utage_labels()
     let credentials =
         DivingFishCredentials::new().with_developer_token(SecretString::from("token"));
 
-    let result = client(&api_base)?
+    let result = authorized_client(&api_base)
+        .await?
         .query_developer_records(qq("10001")?, credentials)
         .await?;
 
@@ -443,7 +467,8 @@ async fn malformed_shapes_types_difficulties_and_numbers_fail_closed() -> Result
             body: json!({"records": [score]}).to_string(),
         })
         .await?;
-        let error = client(&api_base)?
+        let error = authorized_client(&api_base)
+            .await?
             .query_developer_records(
                 qq("10001")?,
                 DivingFishCredentials::new().with_developer_token("token"),
@@ -470,7 +495,8 @@ async fn provider_error_keeps_status_and_redacts_token_and_request_body()
         .to_string(),
     })
     .await?;
-    let error = client(&api_base)?
+    let error = authorized_client(&api_base)
+        .await?
         .query_developer_records(
             PlayerSelector::Qq(QqId::new(qq)?),
             DivingFishCredentials::new().with_developer_token(token),
