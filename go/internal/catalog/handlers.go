@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,7 +146,12 @@ func (c *Catalog) versions(p object) (object, error) {
 		sort.Strings(sources)
 		rows = append(rows, object{"version": v, "song_count": len(x.songs), "chart_count": x.chartCount, "sources": sources})
 	}
-	r := object{"count": len(rows), "total_matches": len(names), "criteria": object{"query": p["query"], "limit": p["limit"]}, "versions": rows, "latest_cn_versions": []int{}, "latest_cn_years": []string{}}
+	years := []string{}
+	for _, v := range c.latestCN {
+		t := strconv.Itoa(v)
+		years = append(years, t[:min(2, len(t))])
+	}
+	r := object{"count": len(rows), "total_matches": len(names), "criteria": object{"query": p["query"], "limit": p["limit"]}, "versions": rows, "latest_cn_versions": c.latestCN, "latest_cn_years": years}
 	if len(names) > len(rows) {
 		r["truncated"] = true
 	}

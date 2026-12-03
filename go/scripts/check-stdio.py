@@ -1,15 +1,62 @@
 #!/usr/bin/env python3
 """Compare a built Go MCP binary against the published protocol contract."""
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Thread
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 FRAGMENTS = ("catalog", "identity", "oauth", "rankings", "render", "score_query", "scores")
 
+
+class WaterFishFixture(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_json(self, code, obj):
+        payload = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", len(payload))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_POST(self):
+        if self.path == "/api/maimaidxprober/query/player":
+            if self.headers.get("Authorization") or self.headers.get("Developer-Token"):
+                return self.send_json(500, {"error": "public query sent credentials"})
+            return self.send_json(200, {"nickname": "Fixture", "rating": 120, "charts": {
+                "sd": [{"song_id": 8, "type": "SD", "level_index": 0, "achievements": 100, "ra": 108}], "dx": [],
+            }})
+        if self.path == "/oauth/token":
+            fields = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            expected = "ref:" + hashlib.sha256(b"fixture-app:10001").hexdigest()
+            if fields.get("subject") != [expected]:
+                return self.send_json(403, {"error": "consent_required"})
+            if fields.get("scope") != ["prober.records.read"]:
+                return self.send_json(400, {"error": "invalid_scope"})
+            return self.send_json(200, {
+                "access_token": "fixture-access-only", "token_type": "Bearer", "expires_in": 300,
+            })
+        return self.send_json(404, {})
+
+    def do_GET(self):
+        path = urlparse(self.path)
+        if path.path != "/api/maimaidxprober/player/records":
+            return self.send_json(404, {})
+        if (self.headers.get("Authorization") != "Bearer fixture-access-only"
+                or self.headers.get("Developer-Token")
+                or "qq" in parse_qs(path.query) or "username" in parse_qs(path.query)):
+            return self.send_json(403, {})
+        return self.send_json(200, {"records": [{
+            "song_id": 8, "type": "SD", "level_index": 0, "achievements": 100, "ra": 108,
+        }]})
 
 def verify(binary):
     expected = []
@@ -18,7 +65,11 @@ def verify(binary):
         payload = path.read_bytes()
         assert payload == (ROOT / "go/cmd/maimai-public/frozen" / path.name).read_bytes(), path
         expected.extend(json.loads(payload)["tools"])
-    with tempfile.TemporaryDirectory(prefix="maimai-go-stdio-") as temp:
+    with ThreadingHTTPServer(("127.0.0.1", 0), WaterFishFixture) as http, tempfile.TemporaryDirectory(
+        prefix="maimai-go-stdio-"
+    ) as temp:
+        Thread(target=http.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{http.server_port}"
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": temp,
@@ -27,6 +78,10 @@ def verify(binary):
             "MAIMAIDX_RENDER_OUTPUT_DIR": str(Path(temp) / "images"),
             "MAIMAIDX_STATIC_DIR": str(ROOT / "maimaidx_render_mcp/static"),
             "NAPCAT_BASE_URL": "http://127.0.0.1:9/",
+            "DIVING_FISH_API_BASE_URL": base + "/api/",
+            "DIVING_FISH_OAUTH_TOKEN_URL": base + "/oauth/token",
+            "DIVING_FISH_CLIENT_ID": "fixture-app",
+            "DIVING_FISH_CLIENT_SECRET": "fixture-only",
         }
         p = subprocess.Popen(
             [str(binary)], cwd=ROOT, env=env,
@@ -78,14 +133,27 @@ def verify(binary):
             assert send("tools/call", {"name": "not_a_tool"}, 33)["error"]["code"] == -32602
             closed = send("tools/call", {"name": "query_b50", "arguments": {}}, 34)
             assert "error" in closed or closed["result"].get("isError"), closed
+            public = send("tools/call", {"name": "query_b50", "arguments": {"qq": "10001"}}, 35)
+            assert public["result"]["structuredContent"]["player"]["rating"] == 120, public
+            records = send("tools/call", {
+                "name": "query_maimai_player_records", "arguments": {"qq": "10001", "musicId": 8},
+            }, 36)
+            assert len(records["result"]["structuredContent"]["records"]) == 1, records
+            assert "fixture-access-only" not in json.dumps(records)
+            denied = send("tools/call", {
+                "name": "query_maimai_player_records", "arguments": {"qq": "10002"},
+            }, 37)
+            assert denied["result"]["isError"], denied
+            assert denied["result"]["structuredContent"]["error"]["code"] == "AUTH_REQUIRED", denied
             p.stdin.close()
             assert p.wait(timeout=5) == 0
         finally:
+            http.shutdown()
             if p.poll() is None:
                 p.kill()
                 p.wait()
 
-    print("60 项工具定义逐字段一致；8 项业务 smoke 与协议错误、EOF 退出已验证。")
+    print("60 项工具定义逐字段一致；11 项业务 smoke（含模拟水鱼 OAuth）、协议错误和 EOF 退出已验证。")
 
 
 if __name__ == "__main__":

@@ -209,6 +209,8 @@ func (c *Catalog) refresh(ctx context.Context, p object) (object, error) {
 			return nil, fmt.Errorf("unknown catalog source %q", s)
 		}
 	}
+	slices.Sort(list)
+	list = slices.Compact(list)
 	ttl := 0.0208
 	if p["ttl_days"] != nil {
 		v, ok := val(p["ttl_days"])
@@ -375,13 +377,10 @@ func (c *Catalog) refreshSelected(ctx context.Context, list []string, ttl float6
 		return nil, fmt.Errorf("cannot publish catalog snapshot")
 	}
 	c.mu.Lock()
-	prev := c.generation
-	c.generation, c.songs, c.simplified = candidate.generation, candidate.songs, candidate.simplified
+	c.generation, c.songs, c.simplified, c.latestCN = candidate.generation, candidate.songs, candidate.simplified, candidate.latestCN
 	c.mu.Unlock()
 	keep = true
-	if validGeneration(prev) {
-		_ = os.RemoveAll(filepath.Join(dir, prev))
-	}
+	// Retain old generations because another process may still be reading them.
 	result["updated"] = true
 	rows = append(rows, object{"status": "published", "files": len(selected)})
 	result["sources"] = rows

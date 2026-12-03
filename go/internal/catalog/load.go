@@ -24,6 +24,7 @@ type Catalog struct {
 	aliases           []aliasEntry
 	simplified        map[string]string
 	jobs              map[string]object
+	latestCN          []int
 }
 type song struct {
 	ID                            string
@@ -122,6 +123,8 @@ func Open(dataDir, stateDir string) (*Catalog, error) {
 				return nil, fmt.Errorf("invalid catalog generation")
 			}
 			c.generation = g
+		} else if !os.IsNotExist(e) {
+			return nil, fmt.Errorf("cannot read catalog generation")
 		}
 	}
 	if e := c.reload(); e != nil {
@@ -254,13 +257,29 @@ func (c *Catalog) reload() error {
 	for _, v := range lxns.Versions {
 		versionNames[v.Version] = v.Title
 	}
+	versionsWithRegular := map[int]bool{}
+	for _, f := range lxns.Songs {
+		versionsWithRegular[f.Version] = versionsWithRegular[f.Version] || len(f.Difficulties["standard"]) > 0 || len(f.Difficulties["dx"]) > 0
+	}
+	newest := []int{}
+	for v := range versionsWithRegular {
+		newest = append(newest, v)
+	}
+	slices.Sort(newest)
+	slices.Reverse(newest)
+	kept := 1
+	if len(newest) > 1 && !versionsWithRegular[newest[0]] {
+		kept = 2
+	}
+	newest = newest[:min(kept, len(newest))]
 	for _, f := range lxns.Songs {
 		id := strconv.Itoa(f.ID)
 		s := fetch(id)
 		if s.Title == "" {
 			s.Title, s.Artist, s.Genre, s.Version, s.BPM = f.Title, f.Artist, f.Genre, versionNames[f.Version], f.BPM
 		}
-		s.Projections["cn"] = object{"id": f.ID, "source_id": f.ID, "title": f.Title, "artist": f.Artist, "genre": f.Genre, "version": f.Version, "bpm": f.BPM}
+		s.Projections["cn"] = object{"id": f.ID, "source_id": strconv.Itoa(f.ID), "title": f.Title, "artist": f.Artist, "genre": f.Genre, "version": f.Version, "bpm": f.BPM}
+		s.New = s.New || slices.Contains(newest, f.Version)
 		for _, t := range []string{"standard", "dx", "utage"} {
 			for _, ch := range f.Difficulties[t] {
 				typ := map[string]string{"standard": "ST", "dx": "DX", "utage": "UTAGE"}[t]
@@ -386,6 +405,6 @@ func (c *Catalog) reload() error {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	c.songs, c.simplified = list, simp
+	c.songs, c.simplified, c.latestCN = list, simp, newest
 	return nil
 }

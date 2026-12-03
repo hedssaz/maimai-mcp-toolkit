@@ -294,6 +294,13 @@ func (c *Catalog) hits(p object) ([]hit, error) {
 	if p["tag"] != nil || p["tag_exclude"] != nil {
 		return nil, fmt.Errorf("chart tag filters require Yuzu tag data")
 	}
+	newSource := strings.ToLower(text(p["is_new_source"]))
+	if newSource != "" && newSource != "jp" && newSource != "cn" {
+		return nil, fmt.Errorf("is_new_source must be cn or jp")
+	}
+	if newSource == "jp" && p["is_new"] != nil {
+		return nil, fmt.Errorf("JP new-song filtering requires DXData")
+	}
 	out := []hit{}
 	for _, s := range c.songs {
 		idNumber, hasID := val(s.ID)
@@ -336,6 +343,12 @@ func (c *Catalog) hits(p object) ([]hit, error) {
 		slices.Reverse(out)
 	}
 	sortSpec := strings.ToLower(text(p["sort"]))
+	switch sortSpec {
+	case "虚高", "最虚高":
+		sortSpec = "fit_delta_desc"
+	case "虚低", "最虚低":
+		sortSpec = "fit_delta_asc"
+	}
 	switch sortSpec {
 	case "", "id_asc", "id_desc", "id":
 		if sortSpec == "id_desc" && order != "desc" {
