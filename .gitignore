@@ -50,3 +50,7 @@ data/extracted_music_resources/
 # 本地工具说明副本；正式项目规则仍以 AGENTS.md 为准。
 /AGENTS_compact.md
 /CLAUDE.md
+
+# Go rewrite runtime artifacts
+/data/go-state/
+/go/bin/

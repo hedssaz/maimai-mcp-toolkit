@@ -34,6 +34,8 @@ cargo +1.94.0 build --locked --release \
 
 产物位于 `target/release/maimai-public`。
 
+Go 重构预览与 Rust 实现并列，使用独立状态目录。构建和验证见 [Go 版说明](go/README.md)。
+
 ## 数据与绘图资源
 
 仓库内置 Public 运行所需的水鱼、落雪、别名、统计和牌子数据快照。默认数据目录为 `./data`，也可设置：
